@@ -61,6 +61,14 @@ mod macos {
     /// the service is already in the requested state (unregistering a
     /// never-registered service returns an error on every launch otherwise).
     pub fn set_login_item(enabled: bool) {
+        // A dev run registering itself leaves a login item behind that opens
+        // a bare executable in Terminal, and whose ad-hoc signature changes on
+        // every build, so it can never be granted Accessibility.
+        if enabled && !std::env::current_exe().is_ok_and(|exe| is_installed_bundle(&exe)) {
+            log::info!("Not registering a login item: not running from an installed app bundle");
+            return;
+        }
+
         let service = unsafe { SMAppService::mainAppService() };
         let status = unsafe { service.status() };
 
@@ -85,6 +93,22 @@ mod macos {
                 Err(e) => log::warn!("Failed to unregister login item: {}", e),
             }
         }
+    }
+
+    /// True when `exe` is the main executable of a `.app` bundle in an
+    /// Applications folder, the only place a login item should point at.
+    fn is_installed_bundle(exe: &Path) -> bool {
+        let Some(bundle) = exe
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+            .filter(|b| b.extension().is_some_and(|e| e == "app"))
+        else {
+            return false;
+        };
+        bundle
+            .parent()
+            .is_some_and(|dir| dir.file_name().is_some_and(|n| n == "Applications"))
     }
 
     /// Remove the launch agent plist that tauri-plugin-autostart (via the
@@ -125,6 +149,28 @@ mod macos {
         #[test]
         fn sm_app_service_class_resolves() {
             assert!(login_item_api_available());
+        }
+
+        #[test]
+        fn installed_bundles_are_accepted() {
+            assert!(is_installed_bundle(Path::new(
+                "/Applications/Handy.app/Contents/MacOS/handy"
+            )));
+            assert!(is_installed_bundle(Path::new(
+                "/Users/someone/Applications/Handy.app/Contents/MacOS/handy"
+            )));
+        }
+
+        #[test]
+        fn dev_and_loose_builds_are_rejected() {
+            for exe in [
+                "/Users/someone/Repos/Handy/src-tauri/target/debug/handy",
+                "/Users/someone/Repos/Handy/src-tauri/target/island-dev/Handy.app/Contents/MacOS/handy",
+                "/Users/someone/Downloads/Handy.app/Contents/MacOS/handy",
+                "/Applications/handy",
+            ] {
+                assert!(!is_installed_bundle(Path::new(exe)), "{exe}");
+            }
         }
 
         #[test]

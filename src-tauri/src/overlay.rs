@@ -89,6 +89,47 @@ const EMIT_THROTTLE_MS: u64 = 33; // ~30 FPS
 
 #[cfg(target_os = "macos")]
 const OVERLAY_TOP_OFFSET: f64 = 46.0;
+
+/// Room between a camera housing (or the Dynamic Island drawn over it) and
+/// the overlay at the top. The island's compact and minimal forms are the
+/// housing's height (47.5pt on a 14" MacBook Pro, macOS 27.2.1), and the fixed
+/// offset alone left the overlay overlapping it.
+#[cfg(target_os = "macos")]
+const HOUSING_GAP: f64 = 16.0;
+
+/// While the microphone is on, macOS's indicator makes the Dynamic Island
+/// wider on its right, so the island sits right of the housing's centre: 5.75pt
+/// on a 14" MacBook Pro, macOS 27.2.1, measured with the island holding
+/// Handy's glyph and with it holding only the indicator. The overlay is only
+/// shown while recording, so it follows the island.
+#[cfg(target_os = "macos")]
+const ISLAND_MIC_SHIFT: f64 = 5.75;
+
+/// How far right of the screen's centre the top overlay goes: on a screen with
+/// a camera housing, enough to line up with the Dynamic Island.
+fn top_x_shift(monitor_x: f64, monitor_width: f64) -> f64 {
+    #[cfg(target_os = "macos")]
+    if crate::island::top_inset(monitor_x, monitor_width) > 0.0 {
+        return ISLAND_MIC_SHIFT;
+    }
+    let _ = (monitor_x, monitor_width);
+    0.0
+}
+
+/// The overlay's distance from the top of the screen: the usual offset, or
+/// further down on a screen with a camera housing so it clears the housing
+/// and the Dynamic Island.
+fn top_offset(monitor_x: f64, monitor_width: f64) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        let inset = crate::island::top_inset(monitor_x, monitor_width);
+        if inset > 0.0 {
+            return OVERLAY_TOP_OFFSET.max(inset + HOUSING_GAP);
+        }
+    }
+    let _ = (monitor_x, monitor_width);
+    OVERLAY_TOP_OFFSET
+}
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 const OVERLAY_TOP_OFFSET: f64 = 4.0;
 
@@ -278,9 +319,12 @@ fn calculate_overlay_position(
 
     let settings = settings::get_settings(app_handle);
 
-    let x = monitor_x + (monitor_width - width) / 2.0;
+    let mut x = monitor_x + (monitor_width - width) / 2.0;
+    if settings.overlay_position == OverlayPosition::Top {
+        x += top_x_shift(monitor_x, monitor_width);
+    }
     let y = match settings.overlay_position {
-        OverlayPosition::Top => monitor_y + OVERLAY_TOP_OFFSET,
+        OverlayPosition::Top => monitor_y + top_offset(monitor_x, monitor_width),
         OverlayPosition::Bottom => {
             // work_area.position shares monitor.position's global coordinate
             // space, so no monitor offset is added.
@@ -629,6 +673,17 @@ fn show_overlay_state_on_main(app_handle: &AppHandle, state: &str) {
             );
         }
 
+        // With the island carrying the session, the overlay's card stays
+        // hidden; the panel itself must stay on screen for ActivityKit.
+        // Notices stay in the overlay, which can explain them.
+        let island_active = if state == NOTICE_STATE || state == LIVE_NOTICE_STATE {
+            crate::island::end();
+            false
+        } else {
+            crate::island::show(app_handle, state)
+        };
+        let _ = overlay_window.emit("overlay-island-active", island_active);
+        let _ = overlay_window.emit("overlay-island-companion", crate::island::companion());
         let _ = overlay_window.emit("show-overlay", state);
     }
 }
@@ -779,6 +834,7 @@ static OVERLAY_SESSION_LIVE: AtomicBool = AtomicBool::new(false);
 
 /// Hides the recording overlay window with fade-out animation
 pub fn hide_recording_overlay(app_handle: &AppHandle) {
+    crate::island::end();
     OVERLAY_SESSION_SHOWING.store(false, Ordering::SeqCst);
     OVERLAY_SESSION_LIVE.store(false, Ordering::SeqCst);
     // Always hide the overlay regardless of settings - if setting was changed while recording,

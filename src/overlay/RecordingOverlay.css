@@ -73,6 +73,13 @@
 .ov-stage.top {
   align-items: flex-start; /* top placement: flush to the top edge */
 }
+/* Below the Dynamic Island the panel lines up with the island's centre, but
+   reads as left of it: the island's mic indicator on the right outweighs
+   Handy's dot on the left, so it sits 5px right, picked by eye; padding on
+   one side moves the centred card by half of it. */
+.ov-stage.top.island {
+  padding-left: 10px;
+}
 
 /* Compact pill: fade the whole container in/out (the pill itself never pops or
    morphs). */
@@ -375,6 +382,11 @@
   padding-right: 8px;
   height: 18px;
   flex: none;
+}
+/* Below the Dynamic Island there's no dot to balance, so the bars centre on
+   the panel, and with it on the island. */
+.sbase.companion .swave {
+  padding-right: 0;
 }
 .swave i {
   width: 4px;

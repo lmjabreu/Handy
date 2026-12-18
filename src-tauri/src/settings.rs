@@ -145,6 +145,20 @@ pub enum OverlayStyle {
     Live,
 }
 
+/// Where the recording state goes on a Mac with a Dynamic Island, with the
+/// overlay at the top.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicIslandMode {
+    /// The island, with the overlay's Live panel below it once words arrive.
+    #[default]
+    IslandWithText,
+    /// The island alone; its transcript shows when it is clicked.
+    Island,
+    /// The floating overlay, no island.
+    Panel,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Type, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelUnloadTimeout {
@@ -461,6 +475,10 @@ pub struct AppSettings {
     pub spoken_languages: Vec<String>,
     #[serde(default = "default_overlay_position")]
     pub overlay_position: OverlayPosition,
+    /// With the overlay at the top on a Mac with a Dynamic Island: the island
+    /// with the Live panel below it, the island alone, or the floating overlay.
+    #[serde(default)]
+    pub dynamic_island_mode: DynamicIslandMode,
     #[serde(default = "default_debug_mode")]
     pub debug_mode: bool,
     #[serde(default = "default_log_level")]
@@ -1032,6 +1050,7 @@ pub fn get_default_settings() -> AppSettings {
         translate_to_english: false,
         selected_language: "auto".to_string(),
         overlay_position: default_overlay_position(),
+        dynamic_island_mode: DynamicIslandMode::default(),
         debug_mode: false,
         log_level: default_log_level(),
         custom_words: Vec::new(),
@@ -1847,6 +1866,23 @@ mod tests {
             serde_json::from_value(raw.get("overlay_position").unwrap().clone())
                 .expect("legacy \"none\" should deserialize, not error");
         assert_eq!(position, OverlayPosition::Bottom);
+    }
+
+    #[test]
+    fn dynamic_island_mode_defaults_to_island_with_text() {
+        // Stores written before the setting existed have no key.
+        let mut raw = serde_json::to_value(get_default_settings()).unwrap();
+        raw.as_object_mut().unwrap().remove("dynamic_island_mode");
+        let settings: AppSettings = serde_json::from_value(raw).unwrap();
+        assert_eq!(
+            settings.dynamic_island_mode,
+            DynamicIslandMode::IslandWithText
+        );
+
+        let mut raw = serde_json::to_value(get_default_settings()).unwrap();
+        raw["dynamic_island_mode"] = serde_json::json!("panel");
+        let settings: AppSettings = serde_json::from_value(raw).unwrap();
+        assert_eq!(settings.dynamic_island_mode, DynamicIslandMode::Panel);
     }
 
     #[test]

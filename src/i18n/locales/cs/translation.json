@@ -525,6 +525,15 @@
             "bottom": "Dole",
             "top": "Nahoře"
           }
+        },
+        "dynamicIsland": {
+          "title": "Dynamic Island",
+          "description": "On a Mac with a Dynamic Island, where recording and the live transcription show.",
+          "options": {
+            "islandWithText": "Island with live text below",
+            "island": "Island only",
+            "panel": "Floating panel"
+          }
         }
       },
       "pasteMethod": {

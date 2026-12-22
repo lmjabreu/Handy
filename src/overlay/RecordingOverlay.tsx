@@ -80,6 +80,13 @@ const RecordingOverlay: React.FC = () => {
   // while overflowing, so the resting first line stays crisp flush under the pill.
   const [overflowing, setOverflowing] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  // True while the Dynamic Island's Live Activity carries the session (macOS);
+  // the window stays on screen, which ActivityKit needs, but draws nothing.
+  const [islandActive, setIslandActive] = useState(false);
+  // True while this panel sits below a running Dynamic Island (macOS): the
+  // island already shows the recording dot, so the panel leaves out the dot
+  // and timer.
+  const [islandCompanion, setIslandCompanion] = useState(false);
   const [noticeWidth, setNoticeWidth] = useState<number>();
   const noticeProbeRef = useRef<HTMLSpanElement>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -98,6 +105,15 @@ const RecordingOverlay: React.FC = () => {
         clearTimeout(fadeTimerRef.current);
         setNotice(event.payload);
       });
+
+      const unlistenIsland = await listen<boolean>(
+        "overlay-island-active",
+        (event) => setIslandActive(event.payload),
+      );
+      const unlistenCompanion = await listen<boolean>(
+        "overlay-island-companion",
+        (event) => setIslandCompanion(event.payload),
+      );
 
       const unlistenShow = await listen("show-overlay", async (event) => {
         const overlayState = event.payload as OverlayState;
@@ -205,6 +221,8 @@ const RecordingOverlay: React.FC = () => {
 
       return () => {
         unlistenNotice();
+        unlistenIsland();
+        unlistenCompanion();
         unlistenShow();
         unlistenHide();
         unlistenReady();
@@ -264,6 +282,7 @@ const RecordingOverlay: React.FC = () => {
   }, [noticeTitle, isVisible]);
 
   if (!isVisible && !shownNotice) return null;
+  if (islandActive) return null;
 
   // Re-pin when the user is within ~a line of the bottom; unpin otherwise.
   const handleStreamScroll = () => {
@@ -313,13 +332,17 @@ const RecordingOverlay: React.FC = () => {
   // dot (left) | waveform (center) | timer + cancel (right) — same structure for
   // pill & panel, so the Live morph is a pure width change.
   const listeningRow = (showTimer: boolean, showCancel: boolean) => (
-    <div className="sbase">
+    <div className={islandCompanion ? "sbase companion" : "sbase"}>
       <div className="sbase-l">
-        <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
+        {!islandCompanion && (
+          <span className={`sdot ${captureReady ? "ready" : "arming"}`} />
+        )}
       </div>
       {waveform}
       <div className="sbase-r">
-        {showTimer && <span className="stimer">{fmtTime(elapsed)}</span>}
+        {showTimer && !islandCompanion && (
+          <span className="stimer">{fmtTime(elapsed)}</span>
+        )}
         {showCancel && cancelBtn}
       </div>
     </div>
@@ -377,7 +400,10 @@ const RecordingOverlay: React.FC = () => {
     const collapsed = working && !hasText;
 
     return (
-      <div dir={direction} className={`ov-stage ${position}`}>
+      <div
+        dir={direction}
+        className={`ov-stage ${position} ${islandCompanion ? "island" : ""}`}
+      >
         {noticeProbe}
         <div
           key={session}
@@ -439,7 +465,9 @@ const RecordingOverlay: React.FC = () => {
   return (
     <div
       dir={direction}
-      className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""}`}
+      className={`ov-stage ${position} ov-fade ${isVisible ? "show" : ""} ${
+        islandCompanion ? "island" : ""
+      }`}
     >
       {noticeProbe}
       <div

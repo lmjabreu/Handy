@@ -1,9 +1,14 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dropdown } from "../ui/Dropdown";
 import { SettingContainer } from "../ui/SettingContainer";
 import { useSettings } from "../../hooks/useSettings";
-import type { OverlayPosition, OverlayStyle } from "@/bindings";
+import { commands } from "@/bindings";
+import type {
+  DynamicIslandMode,
+  OverlayPosition,
+  OverlayStyle,
+} from "@/bindings";
 
 interface ShowOverlayProps {
   descriptionMode?: "inline" | "tooltip";
@@ -14,6 +19,14 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
   ({ descriptionMode = "tooltip", grouped = false }) => {
     const { t } = useTranslation();
     const { getSetting, updateSetting, isUpdating } = useSettings();
+    // Only Macs with a Dynamic Island get the choice; elsewhere it is hidden.
+    const [islandAvailable, setIslandAvailable] = useState(false);
+    useEffect(() => {
+      commands
+        .isDynamicIslandAvailable()
+        .then(setIslandAvailable)
+        .catch(() => setIslandAvailable(false));
+    }, []);
 
     const styleOptions = [
       {
@@ -38,6 +51,23 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
       {
         value: "top",
         label: t("settings.advanced.overlay.position.options.top"),
+      },
+    ];
+
+    const islandOptions = [
+      {
+        value: "island_with_text",
+        label: t(
+          "settings.advanced.overlay.dynamicIsland.options.islandWithText",
+        ),
+      },
+      {
+        value: "island",
+        label: t("settings.advanced.overlay.dynamicIsland.options.island"),
+      },
+      {
+        value: "panel",
+        label: t("settings.advanced.overlay.dynamicIsland.options.panel"),
       },
     ];
 
@@ -83,6 +113,34 @@ export const ShowOverlay: React.FC<ShowOverlayProps> = React.memo(
             />
           </SettingContainer>
         )}
+
+        {selectedStyle !== "none" &&
+          selectedPosition === "top" &&
+          islandAvailable && (
+            <SettingContainer
+              title={t("settings.advanced.overlay.dynamicIsland.title")}
+              description={t(
+                "settings.advanced.overlay.dynamicIsland.description",
+              )}
+              descriptionMode={descriptionMode}
+              grouped={grouped}
+            >
+              <Dropdown
+                options={islandOptions}
+                selectedValue={
+                  (getSetting("dynamic_island_mode") ||
+                    "island_with_text") as DynamicIslandMode
+                }
+                onSelect={(value) =>
+                  updateSetting(
+                    "dynamic_island_mode",
+                    value as DynamicIslandMode,
+                  )
+                }
+                disabled={isUpdating("dynamic_island_mode")}
+              />
+            </SettingContainer>
+          )}
       </>
     );
   },

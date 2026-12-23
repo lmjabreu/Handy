@@ -185,6 +185,7 @@ mod macos {
         }
         let current = app.package_info().version.clone();
         let mut complete = true;
+        let mut news = Vec::new();
 
         let build = match app.updater() {
             Ok(updater) => match updater.check().await {
@@ -205,7 +206,7 @@ mod macos {
             info!("New build available: {version}");
             // The footer only checks at launch, so have it look again.
             let _ = app.emit("check-for-updates", ());
-            notify(Update::Build(version.clone()), NOTIFIED_BUILD_KEY);
+            news.push(Update::Build(version.clone()));
         }
 
         if update_folder().is_some() {
@@ -217,9 +218,7 @@ mod macos {
                     }
                     *app.state::<Upstream>().0.lock().unwrap() = found.clone();
                     emit_upstream(app);
-                    if let Some(version) = found {
-                        notify(Update::Upstream(version), NOTIFIED_UPSTREAM_KEY);
-                    }
+                    news.extend(found.map(Update::Upstream));
                 }
                 Err(e) => {
                     warn!("Couldn't check upstream for a new version: {e}");
@@ -227,6 +226,7 @@ mod macos {
                 }
             }
         }
+        notify(news);
         complete
     }
 
@@ -273,56 +273,69 @@ mod macos {
         default(FOLDER_KEY).filter(|folder| std::path::Path::new(folder).is_dir())
     }
 
-    /// Posts the notification, once per version. It only counts as posted when
-    /// macOS took it, so allowing notifications later still brings it.
-    fn notify(update: Update, notified_key: &'static str) {
-        let id = update.id();
-        if default(notified_key).as_deref() == Some(&id) {
+    /// Posts what wasn't posted before. macOS refuses a second permission
+    /// request while its prompt is open, so this asks once for all of them.
+    fn notify(mut news: Vec<Update>) {
+        news.retain(|update| default(notified_key(update)) != Some(update.id()));
+        if news.is_empty() {
             return;
         }
-        let (title, body) = match &update {
-            Update::Build(version) => (
-                format!("Handy {} is ready to install", base(version)),
-                "Click to open Handy and update.",
-            ),
-            Update::Upstream(version) => (
-                format!("Handy v{version} is out upstream"),
-                "Click to start a Claude session that prepares our build.",
-            ),
-        };
         let granted = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
-            if !granted.as_bool() {
-                warn!("Notifications are off for Handy, so {id} was not shown");
-                return;
+            if granted.as_bool() {
+                news.iter().for_each(post);
+            } else {
+                warn!("Notifications are off for Handy, so new versions only show in its window");
             }
-            let content = UNMutableNotificationContent::new();
-            content.setTitle(&NSString::from_str(&title));
-            content.setBody(&NSString::from_str(body));
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-                &NSString::from_str(&id),
-                &content,
-                None,
-            );
-            let id = id.clone();
-            let posted = RcBlock::new(move |error: *mut NSError| {
-                // SAFETY: null, or an error that outlives this call.
-                match unsafe { error.as_ref() } {
-                    Some(error) => warn!("Couldn't show {id}: {error}"),
-                    None => {
-                        info!("Showed the notification {id}");
-                        set_default(notified_key, &id);
-                    }
-                }
-            });
-            UNUserNotificationCenter::currentNotificationCenter()
-                .addNotificationRequest_withCompletionHandler(&request, Some(&posted));
         });
         UNUserNotificationCenter::currentNotificationCenter()
             .requestAuthorizationWithOptions_completionHandler(
                 UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
                 &granted,
             );
+    }
+
+    fn notified_key(update: &Update) -> &'static str {
+        match update {
+            Update::Build(_) => NOTIFIED_BUILD_KEY,
+            Update::Upstream(_) => NOTIFIED_UPSTREAM_KEY,
+        }
+    }
+
+    /// Counts as posted only once macOS took it, so allowing notifications
+    /// later still brings it.
+    fn post(update: &Update) {
+        let (title, body): (String, String) = match update {
+            Update::Build(version) => (
+                "A new build of Handy is ready".into(),
+                format!("Click to open Handy and update to {version}."),
+            ),
+            Update::Upstream(version) => (
+                format!("Handy v{version} is out upstream"),
+                "Click to start a Claude session that prepares our build.".into(),
+            ),
+        };
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(&title));
+        content.setBody(&NSString::from_str(&body));
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        let (id, key) = (update.id(), notified_key(update));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(&id),
+            &content,
+            None,
+        );
+        let posted = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: null, or an error that outlives this call.
+            match unsafe { error.as_ref() } {
+                Some(error) => warn!("Couldn't show {id}: {error}"),
+                None => {
+                    info!("Showed the notification {id}");
+                    set_default(key, &id);
+                }
+            }
+        });
+        UNUserNotificationCenter::currentNotificationCenter()
+            .addNotificationRequest_withCompletionHandler(&request, Some(&posted));
     }
 
     fn open(app: &AppHandle, update: &Update) {

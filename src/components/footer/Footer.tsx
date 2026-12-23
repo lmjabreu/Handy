@@ -3,12 +3,22 @@ import { getVersion } from "@tauri-apps/api/app";
 
 import ModelSelector from "../model-selector";
 import UpdateChecker from "../update-checker";
+import UpstreamUpdate from "../update-checker/UpstreamUpdate";
 import NoticeChip from "./NoticeChip";
 import TranscriptionStatus from "./TranscriptionStatus";
 
 interface FooterProps {
   onShowHistory: () => void;
 }
+
+/** "0.10.3-island.202612231433" is too long to read here: "0.10.3 (23 Dec)". */
+const shortVersion = (version: string) => {
+  const build = version.match(/^([\d.]+)-island\.(\d{4})(\d\d)(\d\d)/);
+  if (!build) return version;
+  const [, base, year, month, day] = build;
+  const date = new Date(Number(year), Number(month) - 1, Number(day));
+  return `${base} (${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })})`;
+};
 
 const Footer: React.FC<FooterProps> = ({ onShowHistory }) => {
   const [version, setVersion] = useState("");
@@ -41,7 +51,8 @@ const Footer: React.FC<FooterProps> = ({ onShowHistory }) => {
             <UpdateChecker />
             <span>•</span>
             {/* eslint-disable-next-line i18next/no-literal-string */}
-            <span>v{version}</span>
+            <span title={`v${version}`}>v{shortVersion(version)}</span>
+            <UpstreamUpdate />
           </div>
           <NoticeChip />
         </div>
